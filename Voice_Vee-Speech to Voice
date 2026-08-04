@@ -1,0 +1,371 @@
+{
+  "cells": [
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "view-in-github",
+        "colab_type": "text"
+      },
+      "source": [
+        "<a href=\"https://colab.research.google.com/github/Nvainqueur/Access-News-centread-App/blob/main/Voice_Vee-Speech%20to%20Voice\" target=\"_parent\"><img src=\"https://colab.research.google.com/assets/colab-badge.svg\" alt=\"Open In Colab\"/></a>"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "2Jujq9aukhKT"
+      },
+      "source": [
+        "# GPT-SoVITS WebUI"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "_o6a8GS2lWQM"
+      },
+      "source": [
+        "## Env Setup (Run Once Only)\n",
+        "## 环境配置, 只需运行一次"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "S_W3-jMekhKU"
+      },
+      "source": [
+        "### 1."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "metadata": {
+        "id": "zPfDiedckhKU"
+      },
+      "outputs": [],
+      "source": [
+        "%%writefile /content/setup.sh\n",
+        "set -e\n",
+        "\n",
+        "cd /content\n",
+        "\n",
+        "git clone https://github.com/RVC-Boss/GPT-SoVITS.git\n",
+        "\n",
+        "cd GPT-SoVITS\n",
+        "\n",
+        "if conda env list | awk '{print $1}' | grep -Fxq \"GPTSoVITS\"; then\n",
+        "    :\n",
+        "else\n",
+        "    conda create -n GPTSoVITS python=3.10 -y\n",
+        "fi\n",
+        "\n",
+        "source activate GPTSoVITS\n",
+        "\n",
+        "pip install ipykernel\n",
+        "\n",
+        "bash install.sh --device CU126 --source HF --download-uvr5"
+      ]
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "-ZrotUyYkhKV"
+      },
+      "source": [
+        "### 2."
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "metadata": {
+        "id": "GqtKxvEwkhKV"
+      },
+      "outputs": [],
+      "source": [
+        "import os\n",
+        "import shutil\n",
+        "import tarfile\n",
+        "import importlib\n",
+        "\n",
+        "# 1. Clean up old/corrupted folders\n",
+        "print(\"Cleaning up old directories...\")\n",
+        "!rm -rf /content/GPT-SoVITS\n",
+        "\n",
+        "# 2. Clone the repository fresh\n",
+        "print(\"Cloning repository...\")\n",
+        "!git clone https://github.com/RVC-Boss/GPT-SoVITS.git /content/GPT-SoVITS\n",
+        "\n",
+        "# 3. Pre-install Python 3.12 compatible packages and edit requirements.txt\n",
+        "print(\"Installing Python 3.12 compatible packages (pyopenjtalk-plus and opencc-purepy)...\")\n",
+        "!pip install pyopenjtalk-plus opencc-purepy\n",
+        "!sed -i '/pyopenjtalk/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/jieba_fast/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/opencc/d' /content/GPT-SoVITS/requirements.txt\n",
+        "\n",
+        "# 4. Install PyTorch with CUDA support (compatible with Colab's default GPU environment)\n",
+        "print(\"Installing PyTorch and audio codecs...\")\n",
+        "!pip install torch torchvision torchaudio torchcodec --index-url https://download.pytorch.org/whl/cu124\n",
+        "\n",
+        "# 5. Install python dependencies\n",
+        "print(\"Installing python requirements (this takes about 1-2 minutes)...\")\n",
+        "!cd /content/GPT-SoVITS && pip install -r requirements.txt\n",
+        "!cd /content/GPT-SoVITS && pip install -r extra-req.txt --no-deps\n",
+        "\n",
+        "# Force Python to reload the packages list\n",
+        "importlib.invalidate_caches()\n",
+        "\n",
+        "# Create directories\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/pretrained_models\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/text\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/tools/uvr5\", exist_ok=True)\n",
+        "\n",
+        "# 6. Download and extract the pre-trained weights with a visual progress bar\n",
+        "print(\"Downloading pretrained models (4.2 GB)...\")\n",
+        "!wget --show-progress -O /content/pretrained_models.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/pretrained_models.zip\n",
+        "print(\"Extracting pretrained models...\")\n",
+        "!unzip -q -o /content/pretrained_models.zip -d /content/GPT-SoVITS/GPT_SoVITS\n",
+        "!rm /content/pretrained_models.zip\n",
+        "\n",
+        "print(\"Downloading G2PWModel (560 MB)...\")\n",
+        "!wget --show-progress -O /content/G2PWModel.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/G2PWModel.zip\n",
+        "print(\"Extracting G2PWModel...\")\n",
+        "!unzip -q -o /content/G2PWModel.zip -d /content/GPT-SoVITS/GPT_SoVITS/text\n",
+        "!rm /content/G2PWModel.zip\n",
+        "\n",
+        "print(\"Downloading UVR5 weights (500 MB)...\")\n",
+        "!wget --show-progress -O /content/uvr5_weights.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/uvr5_weights.zip\n",
+        "print(\"Extracting UVR5 weights...\")\n",
+        "!unzip -q -o /content/uvr5_weights.zip -d /content/GPT-SoVITS/tools/uvr5\n",
+        "!rm /content/uvr5_weights.zip\n",
+        "\n",
+        "# 7. Set up Open JTalk dictionary\n",
+        "print(\"Downloading Open JTalk dictionary...\")\n",
+        "!wget --show-progress -O /content/open_jtalk_dic.tar.gz https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/open_jtalk_dic_utf_8-1.11.tar.gz\n",
+        "\n",
+        "import pyopenjtalk\n",
+        "pyopenjtalk_dir = os.path.dirname(pyopenjtalk.__file__)\n",
+        "print(\"Extracting Open JTalk dictionary...\")\n",
+        "with tarfile.open(\"/content/open_jtalk_dic.tar.gz\", \"r:gz\") as tar_ref:\n",
+        "    tar_ref.extractall(pyopenjtalk_dir)\n",
+        "os.remove(\"/content/open_jtalk_dic.tar.gz\")\n",
+        "\n",
+        "# 8. Initialize NLTK tokenizer models\n",
+        "print(\"Downloading NLTK tokenizer...\")\n",
+        "!python -c \"import nltk; nltk.download('averaged_perceptron_tagger_eng'); nltk.download('averaged_perceptron_tagger'); nltk.download('cmudict')\"\n",
+        "\n",
+        "# 9. Launch the WebUI training server!\n",
+        "print(\"Launching the WebUI training server...\")\n",
+        "!cd /content/GPT-SoVITS && export is_share=True && python webui.py"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "source": [
+        "import os\n",
+        "import shutil\n",
+        "import tarfile\n",
+        "import importlib\n",
+        "\n",
+        "# 1. Clean up old/corrupted folders\n",
+        "print(\"Cleaning up old directories...\")\n",
+        "!rm -rf /content/GPT-SoVITS\n",
+        "\n",
+        "# 2. Clone the repository fresh\n",
+        "print(\"Cloning repository...\")\n",
+        "!git clone https://github.com/RVC-Boss/GPT-SoVITS.git /content/GPT-SoVITS\n",
+        "\n",
+        "# 3. Pre-install Python 3.12 compatible packages and edit requirements.txt\n",
+        "print(\"Installing Python 3.12 compatible packages (pyopenjtalk-plus and opencc-purepy)...\")\n",
+        "!pip install pyopenjtalk-plus opencc-purepy\n",
+        "!sed -i '/pyopenjtalk/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/jieba_fast/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/opencc/d' /content/GPT-SoVITS/requirements.txt\n",
+        "\n",
+        "# 4. Install PyTorch with CUDA support (compatible with Colab's default GPU environment)\n",
+        "print(\"Installing PyTorch and audio codecs...\")\n",
+        "!pip install torch torchvision torchaudio torchcodec --index-url https://download.pytorch.org/whl/cu124\n",
+        "\n",
+        "# 5. Install python dependencies\n",
+        "print(\"Installing python requirements (this takes about 1-2 minutes)...\")\n",
+        "!cd /content/GPT-SoVITS && pip install -r requirements.txt\n",
+        "!cd /content/GPT-SoVITS && pip install -r extra-req.txt --no-deps\n",
+        "\n",
+        "# Force Python to reload the packages list\n",
+        "importlib.invalidate_caches()\n",
+        "\n",
+        "# Create directories\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/pretrained_models\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/text\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/tools/uvr5\", exist_ok=True)\n",
+        "\n",
+        "# 6. Download and extract the pre-trained weights with a visual progress bar\n",
+        "print(\"Downloading pretrained models (4.2 GB)...\")\n",
+        "!wget --show-progress -O /content/pretrained_models.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/pretrained_models.zip\n",
+        "print(\"Extracting pretrained models...\")\n",
+        "!unzip -q -o /content/pretrained_models.zip -d /content/GPT-SoVITS/GPT_SoVITS\n",
+        "!rm /content/pretrained_models.zip\n",
+        "\n",
+        "print(\"Downloading G2PWModel (560 MB)...\")\n",
+        "!wget --show-progress -O /content/G2PWModel.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/G2PWModel.zip\n",
+        "print(\"Extracting G2PWModel...\")\n",
+        "!unzip -q -o /content/G2PWModel.zip -d /content/GPT-SoVITS/GPT_SoVITS/text\n",
+        "!rm /content/G2PWModel.zip\n",
+        "\n",
+        "print(\"Downloading UVR5 weights (500 MB)...\")\n",
+        "!wget --show-progress -O /content/uvr5_weights.zip https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/uvr5_weights.zip\n",
+        "print(\"Extracting UVR5 weights...\")\n",
+        "!unzip -q -o /content/uvr5_weights.zip -d /content/GPT-SoVITS/tools/uvr5\n",
+        "!rm /content/uvr5_weights.zip\n",
+        "\n",
+        "# 7. Set up Open JTalk dictionary\n",
+        "print(\"Downloading Open JTalk dictionary...\")\n",
+        "!wget --show-progress -O /content/open_jtalk_dic.tar.gz https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/open_jtalk_dic_utf_8-1.11.tar.gz\n",
+        "\n",
+        "import pyopenjtalk\n",
+        "pyopenjtalk_dir = os.path.dirname(pyopenjtalk.__file__)\n",
+        "print(\"Extracting Open JTalk dictionary...\")\n",
+        "with tarfile.open(\"/content/open_jtalk_dic.tar.gz\", \"r:gz\") as tar_ref:\n",
+        "    tar_ref.extractall(pyopenjtalk_dir)\n",
+        "os.remove(\"/content/open_jtalk_dic.tar.gz\")\n",
+        "\n",
+        "# 8. Initialize NLTK tokenizer models\n",
+        "print(\"Downloading NLTK tokenizer...\")\n",
+        "!python -c \"import nltk; nltk.download('averaged_perceptron_tagger_eng'); nltk.download('averaged_perceptron_tagger'); nltk.download('cmudict')\"\n",
+        "\n",
+        "# 9. Launch the WebUI training server!\n",
+        "print(\"Launching the WebUI training server...\")\n",
+        "!cd /content/GPT-SoVITS && export is_share=True && python webui.py"
+      ],
+      "metadata": {
+        "id": "EENb241-k8Vi"
+      },
+      "execution_count": null,
+      "outputs": []
+    },
+    {
+      "cell_type": "code",
+      "source": [
+        "import os\n",
+        "import shutil\n",
+        "import urllib.request\n",
+        "import zipfile\n",
+        "import tarfile\n",
+        "import importlib\n",
+        "\n",
+        "# 1. Clean up old/corrupted folders\n",
+        "print(\"Cleaning up old directories...\")\n",
+        "!rm -rf /content/GPT-SoVITS\n",
+        "\n",
+        "# 2. Clone the repository fresh\n",
+        "print(\"Cloning repository...\")\n",
+        "!git clone https://github.com/RVC-Boss/GPT-SoVITS.git /content/GPT-SoVITS\n",
+        "\n",
+        "# 3. Pre-install Python 3.12 compatible packages and edit requirements.txt\n",
+        "print(\"Installing Python 3.12 compatible packages (pyopenjtalk-plus and opencc-purepy)...\")\n",
+        "!pip install pyopenjtalk-plus opencc-purepy\n",
+        "!sed -i '/pyopenjtalk/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/jieba_fast/d' /content/GPT-SoVITS/requirements.txt\n",
+        "!sed -i '/opencc/d' /content/GPT-SoVITS/requirements.txt\n",
+        "\n",
+        "# 4. Install PyTorch with CUDA support (compatible with Colab's default GPU environment)\n",
+        "print(\"Installing PyTorch and audio codecs...\")\n",
+        "!pip install torch torchvision torchaudio torchcodec --index-url https://download.pytorch.org/whl/cu124\n",
+        "\n",
+        "# 5. Install python dependencies\n",
+        "print(\"Installing python requirements (this takes about 1-2 minutes)...\")\n",
+        "!cd /content/GPT-SoVITS && pip install -r requirements.txt\n",
+        "!cd /content/GPT-SoVITS && pip install -r extra-req.txt --no-deps\n",
+        "\n",
+        "# Force Python to reload the packages list\n",
+        "importlib.invalidate_caches()\n",
+        "\n",
+        "# 6. Download and extract the pre-trained weights directly\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/pretrained_models\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/GPT_SoVITS/text\", exist_ok=True)\n",
+        "os.makedirs(\"/content/GPT-SoVITS/tools/uvr5\", exist_ok=True)\n",
+        "\n",
+        "print(\"Downloading pretrained models (4.2 GB)... this may take a few minutes...\")\n",
+        "urllib.request.urlretrieve(\"https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/pretrained_models.zip\", \"/content/pretrained_models.zip\")\n",
+        "print(\"Extracting pretrained models...\")\n",
+        "with zipfile.ZipFile(\"/content/pretrained_models.zip\", 'r') as zip_ref:\n",
+        "    zip_ref.extractall(\"/content/GPT-SoVITS/GPT_SoVITS\")\n",
+        "os.remove(\"/content/pretrained_models.zip\")\n",
+        "\n",
+        "print(\"Downloading G2PWModel (560 MB)...\")\n",
+        "urllib.request.urlretrieve(\"https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/G2PWModel.zip\", \"/content/G2PWModel.zip\")\n",
+        "print(\"Extracting G2PWModel...\")\n",
+        "with zipfile.ZipFile(\"/content/G2PWModel.zip\", 'r') as zip_ref:\n",
+        "    zip_ref.extractall(\"/content/GPT-SoVITS/GPT_SoVITS/text\")\n",
+        "os.remove(\"/content/G2PWModel.zip\")\n",
+        "\n",
+        "print(\"Downloading UVR5 weights (500 MB)...\")\n",
+        "urllib.request.urlretrieve(\"https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/uvr5_weights.zip\", \"/content/uvr5_weights.zip\")\n",
+        "print(\"Extracting UVR5 weights...\")\n",
+        "with zipfile.ZipFile(\"/content/uvr5_weights.zip\", 'r') as zip_ref:\n",
+        "    zip_ref.extractall(\"/content/GPT-SoVITS/tools/uvr5\")\n",
+        "os.remove(\"/content/uvr5_weights.zip\")\n",
+        "\n",
+        "# 7. Set up Open JTalk dictionary\n",
+        "print(\"Downloading Open JTalk dictionary...\")\n",
+        "urllib.request.urlretrieve(\"https://huggingface.co/XXXXRT/GPT-SoVITS-Pretrained/resolve/main/open_jtalk_dic_utf_8-1.11.tar.gz\", \"/content/open_jtalk_dic.tar.gz\")\n",
+        "\n",
+        "import pyopenjtalk\n",
+        "pyopenjtalk_dir = os.path.dirname(pyopenjtalk.__file__)\n",
+        "print(\"Extracting Open JTalk dictionary...\")\n",
+        "with tarfile.open(\"/content/open_jtalk_dic.tar.gz\", \"r:gz\") as tar_ref:\n",
+        "    tar_ref.extractall(pyopenjtalk_dir)\n",
+        "os.remove(\"/content/open_jtalk_dic.tar.gz\")\n",
+        "\n",
+        "# 8. Initialize NLTK tokenizer models\n",
+        "print(\"Downloading NLTK tokenizer...\")\n",
+        "!python -c \"import nltk; nltk.download('averaged_perceptron_tagger_eng'); nltk.download('averaged_perceptron_tagger'); nltk.download('cmudict')\"\n",
+        "\n",
+        "# 9. Launch the WebUI training server!\n",
+        "print(\"Launching the WebUI training server...\")\n",
+        "!cd /content/GPT-SoVITS && export is_share=True && python webui.py\n"
+      ],
+      "metadata": {
+        "id": "ZQ6niepIlA5_"
+      },
+      "execution_count": null,
+      "outputs": []
+    },
+    {
+      "cell_type": "markdown",
+      "metadata": {
+        "id": "lVaCVRDikhKV"
+      },
+      "source": [
+        "## Launch WebUI\n",
+        "## 启动 WebUI"
+      ]
+    },
+    {
+      "cell_type": "code",
+      "execution_count": null,
+      "metadata": {
+        "id": "4oRGUzkrk8C7"
+      },
+      "outputs": [],
+      "source": [
+        "!cd /content/GPT-SoVITS && source activate GPTSoVITS && export is_share=True && python webui.py"
+      ]
+    }
+  ],
+  "metadata": {
+    "accelerator": "GPU",
+    "colab": {
+      "provenance": [],
+      "include_colab_link": true
+    },
+    "kernelspec": {
+      "display_name": "Python 3",
+      "name": "python3"
+    }
+  },
+  "nbformat": 4,
+  "nbformat_minor": 0
+}
